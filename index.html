@@ -1,0 +1,109 @@
+import bpy
+import math
+import random
+
+# ---- Reset Scene ----
+bpy.ops.wm.read_factory_settings(use_empty=True)
+
+scene = bpy.context.scene
+scene.render.engine = 'CYCLES'
+scene.render.use_motion_blur = True
+scene.frame_end = 250
+
+# ---- World (Dark Synthwave Aesthetic) ----
+bpy.context.scene.world.use_nodes = True
+nodes_w = bpy.context.scene.world.node_tree.nodes
+nodes_w['Background'].inputs[0].default_value = (0.002, 0.001, 0.01, 1)
+
+def create_glow_mat(name, color, strength):
+    mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    nodes = mat.node_tree.nodes
+    nodes.clear()
+    out = nodes.new(type="ShaderNodeOutputMaterial")
+    em = nodes.new(type="ShaderNodeEmission")
+    em.inputs[0].default_value = color
+    em.inputs[1].default_value = strength
+    mat.node_tree.links.new(em.outputs[0], out.inputs[0])
+    return mat
+
+# ---- Ground & Road Lines ----
+bpy.ops.mesh.primitive_plane_add(size=2000)
+ground = bpy.context.object
+ground.data.materials.append(create_glow_mat("DarkRoad", (0, 0, 0, 1), 0))
+
+# Animated Road Lines (Infinite Loop feel)
+for i in range(20):
+    bpy.ops.mesh.primitive_plane_add(size=0.5, location=(0, i*15, 0.01))
+    line = bpy.context.object
+    line.scale[1] = 4
+    line.data.materials.append(create_glow_mat("RoadNeon", (0, 0.5, 1, 1), 10))
+    line.parent = ground # Static relative to world
+
+# ---- Hero Car (Dynamic Movement) ----
+bpy.ops.mesh.primitive_cube_add(location=(0, 0, 0.6))
+car = bpy.context.object
+car.scale = (1.2, 2.5, 0.6)
+car.data.materials.append(create_glow_mat("AnimeRed", (1, 0.05, 0.1, 1), 2))
+
+# Car Animation (Intense Drifting)
+for f in range(1, 251, 15):
+    car.location.x = math.sin(f * 0.2) * 4
+    car.location.y += 25
+    car.rotation_euler[2] = math.sin(f * 0.2) * 0.3 
+    car.keyframe_insert("location", frame=f)
+    car.keyframe_insert("rotation_euler", frame=f)
+
+# ---- Light Trails (Car Back) ----
+for side in [-0.8, 0.8]:
+    bpy.ops.mesh.primitive_plane_add(size=0.2)
+    trail = bpy.context.object
+    trail.scale[1] = 20
+    trail.location = (side, -5, 0.5)
+    trail.parent = car
+    trail.data.materials.append(create_glow_mat("Trail", (1, 0, 0.5, 1), 15))
+
+# ---- Anime Speed Particles (Flying Dots) ----
+for i in range(100):
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.1, location=(random.uniform(-20, 20), random.uniform(0, 500), random.uniform(0, 15)))
+    p = bpy.context.object
+    p.data.materials.append(create_glow_mat("Particle", (1, 1, 1, 1), 5))
+
+# ---- Camera (Handheld Action Look) ----
+bpy.ops.object.camera_add()
+cam = bpy.context.object
+scene.camera = cam
+cam.location = (0, -12, 5)
+cam.rotation_euler = (math.radians(78), 0, 0)
+
+# Camera Follow with Noise (Shake)
+cam.parent = car
+fcurve = cam.keyframe_insert("location", frame=1)
+# Adding noise to the camera curves for jitter
+for axis in range(3):
+    mod = cam.animation_data.action.fcurves[axis].modifiers.new('NOISE')
+    mod.strength = 0.15
+    mod.scale = 2.0
+
+# ---- Compositing (Final Polish) ----
+scene.use_nodes = True
+tree = scene.node_tree
+for n in tree.nodes: tree.nodes.remove(n)
+
+rl = tree.nodes.new('CompositorNodeRLayers')
+glare = tree.nodes.new('CompositorNodeGlare')
+glare.glare_type = 'FOG_GLOW'
+glare.size = 9
+glare.threshold = 0.2
+
+lens = tree.nodes.new('CompositorNodeLensdist')
+lens.inputs[1].default_value = 0.02 # Chromatic Aberration
+lens.use_projector = True
+
+comp = tree.nodes.new('CompositorNodeComposite')
+
+tree.links.new(rl.outputs[0], glare.inputs[0])
+tree.links.new(glare.outputs[0], lens.inputs[0])
+tree.links.new(lens.outputs[0], comp.inputs[0])
+
+print("💎 ULTIMATE ANIME RENDER READY!")
